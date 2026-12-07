@@ -6,11 +6,17 @@ updated: "2026-12-07"
 category: "Design Patterns"
 ---
 
-> A technical overview compiled from the references linked in this article.
+After a task is saved, a list, counter, and notification may all react. Calling each one directly makes the save operation know about every consumer. Observer-style notification lets interested consumers subscribe instead.
 
-The Observer Pattern lets a changing source notify interested consumers. In browsers, [EventTarget](https://developer.mozilla.org/en-US/docs/Web/API/EventTarget) offers an event mechanism that can illustrate this relationship.
+This example uses JavaScript EventTarget within one runtime. It is not a cross-server message broker.
 
-## A small browser example
+## 1. Identify the roles
+
+The subject emits an event, observers handle it, and a subscription connects an event type to a callback. Here taskEvents is the subject and onTaskChanged is an observer.
+
+A name such as task-changed describes something that already happened. Do not emit it as a successful-save signal when persistence failed.
+
+## 2. Run the lifecycle in a browser console
 
 ```js
 const taskEvents = new EventTarget();
@@ -25,13 +31,29 @@ taskEvents.dispatchEvent(new CustomEvent("task-changed", {
 taskEvents.removeEventListener("task-changed", onTaskChanged);
 ```
 
-This example demonstrates notifications; it is not a production state-store implementation.
+Expect exactly one `Updated task: task-42` log. Registration alone does not invoke the callback; dispatch supplies the detail payload; removal ends the subscription.
 
-## Give subscriptions a lifecycle
+Dispatch another task-changed event afterwards. The removed callback should produce no further log. This checks cleanup behavior rather than merely the presence of a removal call in source.
 
-Remove listeners when the screen or component no longer needs them. Removal must match the event type, callback reference, and capture value. A newly created arrow function is not the original registered callback. See [MDN’s matching rules](https://developer.mozilla.org/en-US/docs/Web/API/EventTarget/removeEventListener).
+## 3. Keep the same callback identity
 
-For a simple parent-child interaction, a direct callback can be easier to follow. If introducing an event bus, document the publisher, subscribers, and cleanup owner so the data flow remains traceable.
+Two identical-looking arrow expressions create distinct functions. Registering one and removing a newly created one leaves the original subscribed. Preserve the callback reference and matching capture setting described by [removeEventListener](https://developer.mozilla.org/en-US/docs/Web/API/EventTarget/removeEventListener).
+
+A common symptom is duplicate notifications after repeatedly opening a screen. Repeat mount/unmount cycles, emit one event, and count responses to investigate it.
+
+## 4. Connect subscriptions to ownership
+
+In React, subscribing to an external object is a legitimate effect: register and return cleanup for the same listener. Keep the shared EventTarget identity stable so producers and consumers do not accidentally use different objects.
+
+For a local parent-child interaction, a direct callback may remain easier to trace. A global bus is unnecessary merely for a button notifying its enclosing form.
+
+## 5. Understand delivery limits
+
+Events emitted before subscription are not stored for later replay. Reload loses in-memory subscriptions. EventTarget is neither durable storage nor a retry queue. Reliable post-transaction email delivery needs an appropriate queue/outbox design, not a browser event.
+
+## 6. Document and test the event contract
+
+Define event names, detail shape, publishers, and cleanup ownership. Consider emitting an ID instead of duplicating large data. Exercise one listener, multiple listeners, none, and an unsubscribed listener. The goal is reduced coupling with a flow that remains explainable.
 
 ## References
 

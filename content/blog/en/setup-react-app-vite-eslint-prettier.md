@@ -6,30 +6,35 @@ updated: "2026-12-07"
 category: "Developer Tooling"
 ---
 
-> A technical overview compiled from the references linked in this article.
+A new React project needs more than a working localhost page. Contributors should know how to install, validate, and build it without relying on one developer's machine.
 
-A maintainable setup has explicit verification commands. Vite’s React TypeScript template is a useful starting point for a client-side application. Check the current Node.js requirements in [Getting Started](https://vite.dev/guide/) first.
+This guide scaffolds a new Vite react-ts client app, retains the template's ESLint setup, and adds explicit formatting and type-check commands. It does not propose migrating an existing Next.js application.
 
-## Create the project
+## 1. Check the runtime and scaffold
+
+Inspect node --version and npm --version. Follow the requirements in [Vite Getting Started](https://vite.dev/guide/) and resolve engine warnings before forcing an install.
 
 ```bash
 npm create vite@latest portfolio-demo -- --template react-ts
 cd portfolio-demo
 npm install
-npm run dev
-```
-
-Templates change. Read the generated `package.json` instead of assuming every project has identical scripts or ESLint configuration.
-
-## Separate formatting from linting
-
-ESLint checks project rules; Prettier standardizes formatting. Install Prettier with an exact version and configure its scope using the [installation guide](https://prettier.io/docs/install).
-
-```bash
 npm install --save-dev --save-exact prettier
+npm run dev -- --port 5178 --strictPort
 ```
 
-These are suggested scripts to add, not scripts guaranteed by the template:
+Choose a free port; 5178 is illustrative. strictPort fails clearly on a conflict instead of occupying another project's port. Open the printed URL and edit App.tsx to confirm the browser updates.
+
+Because scaffolding uses latest, inspect the generated package.json and ESLint configuration rather than assuming every template revision is identical. Commit the lockfile.
+
+## 2. Give each tool a clear job
+
+ESLint applies static rules, TypeScript checks types, Prettier formats, and the build generates deployment output. Run the template's lint command before replacing configuration. Avoid overwriting a flat config with an unrelated legacy .eslintrc.
+
+Investigate formatter-rule conflicts against the integration guidance for the actual tools installed.
+
+## 3. Extend, rather than replace, scripts
+
+Merge these entries into the existing scripts object, retaining dev, build, lint, and preview:
 
 ```json
 {
@@ -39,7 +44,32 @@ These are suggested scripts to add, not scripts guaranteed by the template:
 }
 ```
 
-Run the project’s lint, formatting, type-check, and build commands before review. Then exercise the browser flow and inspect its console: compilation alone does not verify interaction.
+Create .prettierrc.json containing `{"singleQuote":true,"semi":true}`. If formatting beyond src, exclude generated directories through .prettierignore. Follow [Prettier's local installation guide](https://prettier.io/docs/install).
+
+format modifies files; format:check reports differences without rewriting them. CI should expose those differences so intentional formatting changes can be committed.
+
+## 4. Confirm the gates actually work
+
+Temporarily add `const age: number = 'twenty';` in a checked source file and verify typecheck fails. Correct it before continuing:
+
+```bash
+npm run format
+npm run format:check
+npm run lint
+npm run typecheck
+npm run build
+npm run preview -- --port 4178 --strictPort
+```
+
+## 5. Inspect the built app
+
+Open preview, reload, inspect Console/Network, and exercise mobile layout, links, and assets. A dev-server success does not establish correct deployment asset paths.
+
+Frontend environment values can be exposed in bundles. Never place database credentials or private API keys in VITE_ variables; keep privileged calls on a backend.
+
+## 6. Make setup reproducible
+
+Commit source, configuration, and the lockfile, excluding node_modules and dist. Document the runtime and commands. Try npm ci in a clean checkout: undisclosed manual steps mean the setup is not yet reproducible.
 
 ## References
 

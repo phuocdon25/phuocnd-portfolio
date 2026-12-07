@@ -3,34 +3,64 @@ title: "Redis: Cache-Aside, TTL và Cache Invalidation"
 excerpt: "Hiểu luồng cache hit/miss và những quyết định cần có để tránh trả dữ liệu cũ ngoài dự kiến."
 date: "2026-12-07"
 category: "Database · Redis"
+updated: "2026-12-07"
 ---
 
-> Bài tổng hợp kỹ thuật, biên soạn lại từ các tài liệu được dẫn nguồn trong bài.
+Một trang chi tiết task được đọc liên tục nhưng ít thay đổi. Đọc database cho mọi lần có thể tốn tài nguyên; cache giúp giữ bản sao để phục vụ lại. Vấn đề là bản sao có thể cũ, và đọc nhanh một task mà người dùng không được phép xem vẫn là lỗi.
 
-Cache có ích khi một phép đọc tốn chi phí được lặp lại nhiều lần. Trước khi triển khai, cần biết người dùng chấp nhận dữ liệu cũ trong bao lâu và database nào là nguồn dữ liệu chính.
+Bài này dùng task 42 làm ví dụ, với database là nguồn dữ liệu chính. Redis chỉ giữ bản sao có thời hạn. Trước khi viết code, giả định màn hình chấp nhận trạng thái chậm cập nhật trong một khoảng ngắn; không áp dụng nguyên xi cho số dư hay quyết định authorization.
 
-## Luồng Cache-Aside
+## 1. Hiểu key, hit, miss và TTL bằng thao tác nhỏ
 
-Ứng dụng đọc Redis trước. Khi cache miss, nó truy vấn database rồi lưu kết quả vào cache cho các lần đọc sau. [Redis Cache-Aside](https://redis.io/docs/latest/develop/use-cases/cache-aside/) mô tả mô hình và vấn đề consistency đi kèm.
-
-Ví dụ lệnh Redis dưới đây lưu payload minh họa trong 90 giây:
+Trong một Redis thử nghiệm, chạy lần lượt các lệnh dưới đây bằng redis-cli. Chúng chỉ dùng một key demo:
 
 ```text
 SET demo:task:42 '{"id":42,"status":"open"}' EX 90
 GET demo:task:42
 TTL demo:task:42
 DEL demo:task:42
+GET demo:task:42
 ```
 
-Tùy chọn `EX` của [SET](https://redis.io/docs/latest/commands/set/) gắn expiration ngay khi lưu giá trị. Ví dụ chỉ dùng key demo; đây không phải lệnh cần chạy trên dữ liệu production.
+GET đầu trả chuỗi JSON. TTL trả số giây còn lại, nên không nhất thiết bằng đúng 90 sau khi bạn đọc bài rồi mới chạy. DEL xóa key; GET cuối trả nil. Cache hit nghĩa là có giá trị để đọc, cache miss nghĩa là phải lấy từ nguồn chính.
 
-## TTL không tự giải quyết consistency
+`SET ... EX 90` gắn hạn dùng cùng thao tác ghi. [SET reference](https://redis.io/docs/latest/commands/set/) mô tả tùy chọn này. Không tách thành SET rồi EXPIRE một cách tùy tiện: nếu tiến trình chết giữa hai bước, có thể để lại key không có expiration.
 
-Khi database thay đổi, cache cũ có thể vẫn còn. Cần quyết định invalidation sau khi ghi thành công, cách retry nếu Redis lỗi và liệu có cần cơ chế mạnh hơn khi nhiều request chạy đồng thời. Chỉ đặt TTL không đồng nghĩa với đồng bộ tức thì.
+## 2. Đặt cache trong luồng đọc
 
-## Theo dõi cả chi phí và lỗi
+Pseudocode bên dưới thể hiện thứ tự thao tác, không phải API của một Redis SDK cụ thể:
 
-Đo hit rate, độ trễ và số lần fallback về database. Thử cache trống, key hết hạn, cache không truy cập được và nhiều request cùng miss. Kết quả cần đúng ngay cả khi cache không giúp tăng tốc.
+```text
+readTask(id):
+  key = "task:v1:" + workspaceId + ":" + id
+  try cached = cache.get(key)
+  if cached exists: return decode(cached)
+  task = database.findAuthorizedTask(workspaceId, id)
+  if task exists:
+    try cache.set(key, encode(task), ttl=90 seconds)
+  return task
+
+updateTask(id, input):
+  updated = database.transaction(updateAuthorizedTask)
+  try cache.delete(keyFor(updated))
+  return updated
+```
+
+Key có workspace để tránh trộn task giữa tenant; `v1` giúp thay schema cache sau này. Việc scope và kiểm tra quyền phải diễn ra trước khi dùng dữ liệu cache cho người gọi. Một cách là tách authorization khỏi payload cache, thay vì coi “đọc được key” là “có quyền xem”.
+
+Cache lỗi không nên biến thành giá trị null giả. Ở ví dụ này, lỗi đọc Redis cho phép fallback về database; lỗi ghi cache không làm mất kết quả đọc thành công. Đặt timeout ngắn và theo dõi số lần fallback để database không bị quá tải âm thầm.
+
+## 3. Vì sao xóa cache sau khi ghi vẫn chưa tuyệt đối?
+
+Xét timeline: request A đọc giá trị cũ từ database; request B cập nhật database và xóa cache; sau đó A ghi lại giá trị cũ vào cache. Cache cũ lại tồn tại dù thao tác xóa của B đã thành công.
+
+Đó là lý do TTL và invalidation đơn giản không mang lại strong consistency. Cần xác định mức stale chấp nhận được; nếu không chấp nhận, cân nhắc không cache dữ liệu đó hoặc thiết kế cơ chế version/event phù hợp. Bài lab chưa triển khai cơ chế chống race này.
+
+## 4. Kiểm tra bằng một chuỗi hành động
+
+Đọc lần đầu khi key trống: phải nhận đúng task từ database. Đọc lại: so sánh cùng payload. Sửa status rồi đọc: dữ liệu cần phản ánh chính sách invalidation đã chọn. Cho key hết hạn: lần đọc sau vẫn đúng. Ngắt Redis thử nghiệm: endpoint phải xử lý fallback theo thiết kế, không treo vô hạn.
+
+Khi nhiều request cùng miss một key nóng, chúng có thể cùng đổ về database. Theo dõi hit rate, latency và lượng query; cân nhắc coalescing hoặc giới hạn đồng thời khi đã đo thấy stampede. TTL dài hơn chỉ thay đổi thời điểm vấn đề, không tự loại bỏ nó.
 
 ## Tài liệu tham khảo
 

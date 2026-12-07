@@ -6,13 +6,17 @@ updated: "2026-12-07"
 category: "Design Patterns"
 ---
 
-> Bài tổng hợp kỹ thuật, biên soạn lại từ các tài liệu được dẫn nguồn trong bài.
+Sau khi một task được lưu, danh sách muốn cập nhật, bộ đếm muốn tính lại và notification muốn hiện thông báo. Nếu phần lưu task phải gọi trực tiếp từng thành phần, mỗi tính năng mới lại làm nó biết thêm một dependency.
 
-Observer Pattern mô tả cách một nguồn thay đổi thông báo cho nhiều bên quan tâm. Trong JavaScript trên trình duyệt, [EventTarget](https://developer.mozilla.org/en-US/docs/Web/API/EventTarget) cung cấp một cơ chế event có thể dùng để minh họa mô hình này.
+Observer là cách để một nguồn phát thay đổi và các bên quan tâm đăng ký nhận. Bài này dùng EventTarget trong JavaScript để nhìn thấy từng bước; đây là mô hình event trong cùng một runtime, không phải message broker truyền giữa các server.
 
-## Từ ý tưởng đến ví dụ
+## 1. Xác định ba vai trò
 
-Một màn hình quản lý công việc có thể phát thông báo sau khi task được cập nhật. Các phần hiển thị khác lắng nghe thông báo thay vì được gọi trực tiếp từng nơi.
+Subject là nơi phát event. Observer là callback lắng nghe. Subscription là việc nối hai bên bằng event type và callback. Trong ví dụ, taskEvents là subject và onTaskChanged là observer.
+
+Tên task-changed nên diễn tả một sự kiện đã xảy ra. Nếu thao tác lưu database thất bại, không nên phát event này như thể cập nhật đã hoàn tất.
+
+## 2. Chạy ví dụ trong browser console
 
 ```js
 const taskEvents = new EventTarget();
@@ -27,15 +31,29 @@ taskEvents.dispatchEvent(new CustomEvent("task-changed", {
 taskEvents.removeEventListener("task-changed", onTaskChanged);
 ```
 
-Đây là ví dụ minh họa trong trình duyệt, không phải implementation state store dành cho production.
+Kết quả console cần có đúng một dòng `Updated task: task-42`. addEventListener chỉ đăng ký, chưa chạy callback. dispatchEvent phát event mang detail.id; callback đọc id đó. removeEventListener kết thúc subscription.
 
-## Subscription cần có vòng đời
+Sau khi đoạn trên chạy, thử dispatch thêm task-changed với id khác. Console không được có thêm dòng từ callback đã gỡ. Đó là cách kiểm tra cleanup bằng hành vi, thay vì chỉ thấy một dòng removeEventListener trong source.
 
-Khi một component hoặc màn hình không còn dùng listener, hãy gỡ đăng ký. `removeEventListener` cần đúng event type, cùng callback và giá trị capture tương ứng. Tạo một arrow function mới khi gỡ listener sẽ không đại diện cho callback đã đăng ký. [MDN giải thích quy tắc đối chiếu listener](https://developer.mozilla.org/en-US/docs/Web/API/EventTarget/removeEventListener).
+## 3. Callback cũ và callback mới không giống nhau
 
-## Khi nào nên giữ cách đơn giản hơn?
+Hai biểu thức `() => console.log('changed')` tạo hai function khác nhau. Nếu đăng ký bằng một arrow function rồi gỡ bằng một arrow function mới, listener ban đầu vẫn còn. Giữ reference callback và cùng capture setting như [removeEventListener](https://developer.mozilla.org/en-US/docs/Web/API/EventTarget/removeEventListener) yêu cầu.
 
-Nếu một tương tác chỉ diễn ra giữa component cha và con, callback trực tiếp thường dễ theo dõi hơn event bus dùng chung. Khi dùng Observer, nên ghi rõ ai phát event, ai đăng ký và ai chịu trách nhiệm cleanup; đừng để luồng dữ liệu trở nên khó truy vết.
+Lỗi này thường biểu hiện sau khi mở/đóng màn hình nhiều lần: một thao tác tạo nhiều thông báo. Muốn tái hiện, thực hiện cùng chu kỳ mount/unmount rồi đếm phản hồi khi phát một event.
+
+## 4. Đưa subscription vào vòng đời màn hình
+
+Trong React, subscription đến đối tượng bên ngoài là một tình huống phù hợp để dùng effect: đăng ký khi effect chạy và trả cleanup gỡ đúng listener. EventTarget dùng chung cần có identity ổn định; tạo mới trong mọi render có thể khiến bên phát và bên nghe làm việc với hai object khác nhau.
+
+Tuy vậy, callback cha-con trực tiếp vẫn dễ theo dõi cho tương tác cục bộ. Không cần tạo event bus toàn ứng dụng chỉ để button báo cho form chứa nó.
+
+## 5. Biết những gì ví dụ không bảo đảm
+
+Event phát trước khi listener đăng ký sẽ không được lưu lại để phát lại. Reload trang làm mất subscription trong bộ nhớ. EventTarget không phải database, hàng đợi bền vững hoặc hệ thống retry job. Nếu nghiệp vụ yêu cầu email chắc chắn được gửi sau khi transaction thành công, cần thiết kế queue/outbox phù hợp thay vì dựa vào event browser.
+
+## 6. Giữ luồng event có thể truy vết
+
+Ghi rõ tên event, cấu trúc detail, nơi phát và chủ sở hữu cleanup. Với payload lớn, cân nhắc chỉ phát id để bên nhận đọc dữ liệu theo một nguồn thống nhất. Kiểm tra một listener, nhiều listener, không listener và listener đã hủy. Mục tiêu là giảm coupling mà vẫn biết được vì sao một thay đổi xảy ra.
 
 ## Tài liệu tham khảo
 

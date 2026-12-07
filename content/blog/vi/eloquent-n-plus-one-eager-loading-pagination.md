@@ -3,32 +3,67 @@ title: "Eloquent: Tránh N+1 Query và chọn Pagination phù hợp"
 excerpt: "Nhận diện lazy loading trong vòng lặp, dùng eager loading có chủ đích và chọn offset hoặc cursor pagination."
 date: "2026-12-07"
 category: "Backend · Laravel"
+updated: "2026-12-07"
 ---
 
-> Bài tổng hợp kỹ thuật, biên soạn lại từ các tài liệu được dẫn nguồn trong bài.
+Danh sách 20 task hiển thị đúng nhưng API chậm dần khi tăng page size. Một nguyên nhân dễ bỏ qua là serializer đọc `$task->assignee->name` trong vòng lặp. Dòng PHP trông đơn giản đó có thể khiến ORM truy vấn database cho từng task.
 
-Một API trả về danh sách task có thể chạy thêm query khi serializer đọc assignee của từng task. Kết quả hiển thị vẫn đúng, nhưng số query tăng theo số record — đây là tình huống N+1 thường gặp.
+Bài này dùng Laravel 12 với Task thuộc Workspace và có người được phân công là User. Mục tiêu là nhận ra query phát sinh ở đâu, sửa đúng relationship và chọn pagination theo cách người dùng duyệt danh sách.
 
-## Load relationship có chủ đích
+## 1. Hình dung N+1 bằng một trang ba task
 
-Trong Laravel 12, `with()` cho phép eager load relationship trước khi duyệt kết quả. Ví dụ dưới đây giả định model `Task` đã có relationship `assignee` và được import đúng trong ứng dụng:
+Giả sử query đầu tiên lấy ba task. Khi không preload quan hệ, lần đọc assignee của task A, B và C có thể tạo thêm ba query. Khi đó một thao tác đọc danh sách có bốn query: một cho task và ba cho assignee. Đó là mô hình 1 + N.
+
+Đây là ví dụ đếm để giải thích, không phải số đo từ ứng dụng thực tế. Nếu dùng `paginate()`, còn có query đếm tổng. Accessor, policy và relationship khác cũng có thể thêm SQL. Vì vậy cần quan sát toàn bộ request, không chỉ dòng lấy danh sách.
+
+## 2. Nạp đúng quan hệ trước khi serialize
 
 ```php
-$tasks = Task::query()
-    ->with('assignee')
+// Task model: user_id may be nullable.
+public function assignee(): BelongsTo
+{
+    return $this->belongsTo(User::class, 'user_id');
+}
+
+// List query, scoped to an already-authorized workspace.
+$tasks = $workspace->tasks()
+    ->select(['id', 'workspace_id', 'user_id', 'title'])
+    ->with('assignee:id,name')
     ->orderByDesc('id')
     ->paginate(20);
+
+return $tasks->through(fn ($task) => [
+    'id' => $task->id,
+    'title' => $task->title,
+    'assignee' => $task->assignee?->name,
+]);
 ```
 
-Không nên kết luận số query chỉ từ đoạn code: relationship lồng nhau, accessor và serializer vẫn có thể kích hoạt truy vấn khác. Đọc [Eloquent Relationships](https://laravel.com/docs/12.x/eloquent-relationships) rồi đo SQL thực tế của endpoint.
+Ví dụ giả định đã import `BelongsTo` và `User` trong model. `with()` yêu cầu Eloquent lấy assignee theo nhóm trước khi serializer truy cập. `user_id` phải có trong tập cột của task để ORM nối quan hệ; `id` phải có trong tập cột của user. Bỏ các khóa này có thể làm dữ liệu quan hệ không được ghép đúng.
 
-## Offset hay Cursor?
+Dấu `?->` xử lý task chưa có người phụ trách: kết quả assignee là null. UI có thể hiện “Chưa phân công”, thay vì khiến cả danh sách lỗi vì một record trống.
 
-`paginate()` phù hợp khi giao diện cần số trang và tổng số kết quả. Cursor pagination là lựa chọn khác cho luồng next/previous, nhưng yêu cầu thứ tự dựa trên một cột unique hoặc tổ hợp unique, và không hỗ trợ giá trị null ở các cột sắp xếp. Xem [Laravel Pagination](https://laravel.com/docs/12.x/pagination).
+## 3. Đo cả trước và sau
 
-## Đo với dữ liệu đủ lớn
+Ở môi trường local, ghi nhận SQL bằng công cụ debug hoặc `DB::listen`, sau đó gọi cùng endpoint với cùng dữ liệu. Tìm các query user lặp lại theo từng task. Sau khi eager load, kiểm tra chúng được gom theo nhóm và payload vẫn đúng.
 
-Thử trang rỗng, trang cuối, task không có assignee và tập dữ liệu lớn hơn demo. Khi đo hiệu năng, theo dõi cả số query, thời gian và kích thước response. Eager load mọi relationship có thể làm payload nặng hơn dù giảm lazy loading.
+Chỉ bật `Model::preventLazyLoading()` theo chính sách của môi trường phát triển để phát hiện truy cập quan hệ chưa preload sớm. Không đưa SQL chứa dữ liệu người dùng vào log công khai.
+
+## 4. Chọn kiểu phân trang theo UI
+
+| Yêu cầu | Lựa chọn khởi đầu |
+| --- | --- |
+| UI cần tổng số trang và nhảy đến trang 8 | paginate(20) |
+| Chỉ cần trước/sau, không cần tổng | simplePaginate(20) |
+| Feed lớn, duyệt tiếp theo thứ tự ổn định | cursorPaginate(20) |
+
+Để thử cursor trong ví dụ, thay lời gọi paginate bằng `cursorPaginate(20)` và giữ order theo id duy nhất. Client cần dùng URL/cursor server trả về thay vì tự tăng số trang. Khi đổi bộ lọc workspace hay status, bắt đầu lại cursor; cursor của tập dữ liệu cũ không đại diện cho bộ lọc mới.
+
+## 5. Những ca dễ bị bỏ sót
+
+Kiểm tra danh sách rỗng, task không có assignee, trang cuối và nhiều task cùng một user. Nếu thêm relationship lồng như assignee.department, phải xem serializer có cần nó không rồi mới preload. Không tải toàn bộ graph chỉ để làm query count đẹp hơn: bộ nhớ và kích thước response cũng là chi phí.
+
+Đọc [Laravel Pagination](https://laravel.com/docs/12.x/pagination) trước khi dùng cursor với cột nullable hoặc thứ tự không unique. Cuối cùng, so sánh response và query ở nhiều page size; một trang demo ba record không đủ chứng minh endpoint đã sẵn sàng cho tập dữ liệu lớn.
 
 ## Tài liệu tham khảo
 

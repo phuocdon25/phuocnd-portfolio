@@ -31,7 +31,7 @@ The build uses Google Fonts through `next/font` and needs network access when it
 - Personal information, skills, navigation, and contact links: `src/data/content.vi.ts` and `src/data/content.en.ts`.
 - Blog articles: `content/blog/vi/` and `content/blog/en/`, using matching filenames for translations.
 - Blog frontmatter: `title`, `excerpt`, `date`, optional `updated`, and `category`. Preserve the original publication date when revising an article; set `updated` to the revision date. Listings prioritize the most recent publication or revision.
-- Articles include source links and are technical summaries rather than claims of personal project experience.
+- Articles are original technical walkthroughs with worked examples, expected outcomes, troubleshooting, and primary-source references. Demonstrations are distinguished from measured production results or personal project experience.
 - Skill suggestions remain draft content until confirmed by the owner.
 
 ## Personal hobby photos
