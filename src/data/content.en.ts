@@ -102,7 +102,6 @@ export const en: Dictionary = {
     title: "Skills",
     eyebrow: "Tech stack & Engineering skills",
     intro: "Tech stack and engineering skills for Fullstack Development: Frontend, Backend, Database, Security, DevOps, System Design, and AI Engineering.",
-    draftNotice: "Skills draft · Suggested technologies under review",
     emptyTitle: "Skills coming soon",
     emptyText: "Technologies will be organized by category here.",
     indexLabel: "Skill categories",

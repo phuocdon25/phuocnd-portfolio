@@ -109,7 +109,6 @@ export const vi = {
     title: "Kỹ năng",
     eyebrow: "Tech stack & Engineering skills",
     intro: "Tech stack và engineering skills cho Fullstack Development: Frontend, Backend, Database, Security, DevOps, System Design và AI Engineering.",
-    draftNotice: "Bản nháp kỹ năng · Danh sách gợi ý đang chọn lọc",
     emptyTitle: "Danh sách kỹ năng đang được cập nhật",
     emptyText: "Các công nghệ sẽ được sắp xếp theo từng nhóm tại đây.",
     indexLabel: "Danh m\u1ee5c k\u1ef9 n\u0103ng",

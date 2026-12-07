@@ -11,7 +11,6 @@ export default function Skills({ dict, locale }: { dict: Dictionary; locale: Loc
   return (
     <Section id="skills" title={skills.title} eyebrow={skills.eyebrow}>
       <p className="skills-intro">{skills.intro}</p>
-      {skills.draftNotice && <p className="skills-draft-note">{skills.draftNotice}</p>}
       {skills.groups.length > 0 && <nav className="skills-index" aria-label={skills.indexLabel}>
         {skills.groups.map((group, index) => <a key={group.title} href={`#skill-category-${index + 1}`}>{group.title}</a>)}
       </nav>}
