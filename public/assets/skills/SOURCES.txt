@@ -1,0 +1,4 @@
+Brand SVGs: https://github.com/devicons/devicon (MIT)
+Additional monochrome brand SVGs: https://github.com/simple-icons/simple-icons (CC0)
+Product logos belong to their respective owners. See upstream brand guidelines.
+PHPUnit logo: https://phpunit.de/img/phpunit.svg (official project website)
